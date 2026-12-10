@@ -1,0 +1,6 @@
+github.com/hedzr/go-ringbuf/v2 v2.2.5 h1:ontrEnfZ/eoGa/FMKcQ4rS5NsMz+IRxQ+P+aIuu62h4=
+github.com/hedzr/go-ringbuf/v2 v2.2.5/go.mod h1:vcir9LfAxw5baGq/q0mCnhUagpOPZPfjeTqI67WckUQ=
+golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
+golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
+golang.org/x/sys v0.41.0 h1:Ivj+2Cp/ylzLiEU89QhWblYnOE9zerudt9Ftecq2C6k=
+golang.org/x/sys v0.41.0/go.mod h1:OgkHotnGiDImocRcuBABYBEXf8A9a87e/uXjp9XT3ks=
