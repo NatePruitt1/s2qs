@@ -1,0 +1,15 @@
+listen: "localhost:8080"
+queues:
+  - queue_id: 0
+    in_flight_time: "30s"
+    delay_time: "1s"
+    retention_time: "360h"
+    dlq_retries: 1
+    use_dlq: true
+    dlq_id: 1
+  - queue_id: 1
+    in_flight_time: "30s"
+    delay_time: "0s"
+    retention_time: "360h"
+    dlq_retries: 0
+    use_dlq: false

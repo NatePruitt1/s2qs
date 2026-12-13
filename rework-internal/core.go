@@ -11,57 +11,82 @@ import (
 	"github.com/hedzr/go-ringbuf/v2/mpmc"
 )
 
+type ReDriveFunc func(targetQueueId int, msg Message) error
+
 type QueueCore struct {
 	Messages        map[uint64]*Message
-	ReadyMessages   mpmc.RingBuffer[uint64]
+	ReadyMessages   mpmc.RingBuffer[*Message]
 	DelayedMessages MessageHeap
 	HiddenMessages  MessageHeap
+	ExpireList      MessageHeap
 	CurrId          atomic.Uint64
 	Salt            string
 	Config          QueueConfig
 	Lock            sync.RWMutex
+	DLQFunc         ReDriveFunc
+	DLQId           int
+	ParentTransport *HTTPTransport
 }
 
 var ErrNoSuchMessage = errors.New("message not found.")
+var ErrIdInUse = errors.New("message id already in use.")
 
 func (qc *QueueCore) getId() uint64 {
 	return qc.CurrId.Add(1)
 }
 
-func (qc *QueueCore) AddData(data json.RawMessage) {
-	nId := qc.getId()
+func (qc *QueueCore) AcquireMessage(data *json.RawMessage) *Message {
+	return NewMessage(qc.getId(), data, READY, qc.Config)
+}
+
+func (qc *QueueCore) PushMessage(msg *Message) error {
+	qc.Lock.Lock()
+	defer qc.Lock.Unlock()
+
 	state := READY
 	if qc.Config.MessageDelay != 0 {
 		state = DELAYED
+		msg.ReadyTime = time.Now().Add(qc.Config.MessageDelay)
 	}
 
-	qc.Messages[nId] = NewMessage(nId, data, state, qc.Config)
-	if state == READY {
-		qc.ReadyMessages.Enqueue(nId)
-	} else {
-		qc.DelayedMessages.PushId(nId)
+	if _, ok := qc.Messages[msg.MessageId]; ok {
+		return ErrIdInUse
 	}
+
+	qc.Messages[msg.MessageId] = msg
+
+	qc.ExpireList.PushMsg(msg)
+
+	if state == READY {
+		qc.ReadyMessages.Enqueue(msg)
+	} else {
+		qc.DelayedMessages.PushMsg(msg)
+	}
+
+	return nil
 }
 
-func (qc *QueueCore) PopMessage() (uint64, bool) {
+// Returns a safe copy of the message that we got, so race conditions do not show up.
+func (qc *QueueCore) PopMessage() (Message, bool) {
 	qc.Lock.Lock()
 	defer qc.Lock.Unlock()
 
 	for !qc.ReadyMessages.IsEmpty() {
-		id, err := qc.ReadyMessages.Dequeue()
+		msg, err := qc.ReadyMessages.Dequeue()
 		if err != nil {
-			return 0, false
+			return Message{}, false
 		}
 
-		if _, ok := qc.Messages[id]; ok {
-			qc.Messages[id].State = DELAYED
-			qc.Messages[id].ReadyTime = time.Now().Add(qc.Config.VisibilityTimeout)
-			qc.DelayedMessages.PushId(id)
-			return id, true
+		if _, ok := qc.Messages[msg.MessageId]; ok && msg.Deleted == false {
+			qc.Messages[msg.MessageId].State = DELAYED
+			qc.Messages[msg.MessageId].ReadyTime = time.Now().Add(qc.Config.VisibilityTimeout)
+			qc.HiddenMessages.PushMsg(msg)
+			msg.SendCount += 1
+			return *msg, true
 		}
 	}
 
-	return 0, false
+	return Message{}, false
 }
 
 func (qc *QueueCore) DeleteMessage(id uint64) error {
@@ -72,5 +97,6 @@ func (qc *QueueCore) DeleteMessage(id uint64) error {
 		qc.Messages[id].Deleted = true
 		return nil
 	}
+
 	return fmt.Errorf("Message %d was not found for deletion: %w", id, ErrNoSuchMessage)
 }

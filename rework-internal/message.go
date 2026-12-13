@@ -14,32 +14,27 @@ const (
 )
 
 type Message struct {
-	Deleted    bool
-	Data       json.RawMessage
-	State      MessageState
-	ReadyTime  time.Time
-	DeleteTime time.Time
-	MessageId  uint64
-	SendCount  uint64
+	Deleted      bool             `json:"deleted"`
+	Data         *json.RawMessage `json:"data"`
+	State        MessageState     `json:"-"`
+	CreationTime time.Time        `json:"creation"`
+	ReadyTime    time.Time        `json:"-"`
+	ExpireTime   time.Time        `json:"expire"`
+	MessageId    uint64           `json:"id"`
+	SendCount    uint64           `json:"sent_count"`
 }
 
-func NewMessage(id uint64, data json.RawMessage, state MessageState, cfg QueueConfig) *Message {
-	readyTime := time.Now()
-
-	switch state {
-	case DELAYED:
-		readyTime = readyTime.Add(cfg.MessageDelay)
-	case HIDDEN:
-		readyTime = readyTime.Add(cfg.VisibilityTimeout)
-	}
+func NewMessage(id uint64, data *json.RawMessage, state MessageState, cfg QueueConfig) *Message {
+	startTime := time.Now()
 
 	return &Message{
-		Deleted:    false,
-		Data:       data,
-		State:      state,
-		ReadyTime:  readyTime,
-		DeleteTime: time.Now().Add(cfg.RetainTime),
-		MessageId:  id,
-		SendCount:  0,
+		Deleted:      false,
+		Data:         data,
+		State:        state,
+		CreationTime: startTime,
+		ReadyTime:    startTime,
+		ExpireTime:   startTime.Add(cfg.RetainTime),
+		MessageId:    id,
+		SendCount:    0,
 	}
 }

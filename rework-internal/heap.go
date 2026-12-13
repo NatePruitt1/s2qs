@@ -1,13 +1,13 @@
 package reworkinternal
 
-type MessageHeap []uint64
+type MessageHeap []*Message
 
 func (h MessageHeap) Len() int           { return len(h) }
-func (h MessageHeap) Less(i, j int) bool { return h[i] < h[j] } // Use > for a max-heap
+func (h MessageHeap) Less(i, j int) bool { return h[i].ReadyTime.Before(h[j].ReadyTime) } // Use > for a max-heap
 func (h MessageHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 
 func (h *MessageHeap) Push(x any) {
-	*h = append(*h, x.(uint64))
+	*h = append(*h, x.(*Message))
 }
 
 func (h *MessageHeap) Pop() any {
@@ -18,17 +18,17 @@ func (h *MessageHeap) Pop() any {
 	return x
 }
 
-func (h *MessageHeap) PushId(x uint64) {
+func (h *MessageHeap) PushMsg(x *Message) {
 	h.Push(x)
 }
 
-func (h *MessageHeap) PopId() uint64 {
-	return h.Pop().(uint64)
+func (h *MessageHeap) PopMsg() *Message {
+	return h.Pop().(*Message)
 }
 
-func (h *MessageHeap) PeekId() (uint64, bool) {
+func (h *MessageHeap) PeekMsg() (*Message, bool) {
 	if h.Len() == 0 {
-		return 0, false
+		return nil, false
 	} else {
 		return (*h)[0], true
 	}
