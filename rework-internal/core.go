@@ -14,15 +14,17 @@ import (
 type ReDriveFunc func(targetQueueId int, msg Message) error
 
 type QueueCore struct {
-	Messages        map[uint64]*Message
-	ReadyMessages   mpmc.RingBuffer[*Message]
-	DelayedMessages MessageHeap
-	HiddenMessages  MessageHeap
-	ExpireList      MessageHeap
-	CurrId          atomic.Uint64
-	Salt            string
-	Config          QueueConfig
-	Lock            sync.RWMutex
+	Messages         map[uint64]*Message
+	ReadyMessages    mpmc.RingBuffer[*Message]
+	DelayedMessages  MessageHeap
+	HiddenMessages   MessageHeap
+	ExpireList       MessageHeap
+	CurrId           atomic.Uint64
+	Salt             string
+	Config           QueueConfig
+	Lock             sync.RWMutex
+	ReadyMessageSema chan int
+
 	DLQFunc         ReDriveFunc
 	DLQId           int
 	ParentTransport *HTTPTransport
@@ -59,6 +61,7 @@ func (qc *QueueCore) PushMessage(msg *Message) error {
 
 	if state == READY {
 		qc.ReadyMessages.Enqueue(msg)
+		qc.ReadyMessageSema <- 1
 	} else {
 		qc.DelayedMessages.PushMsg(msg)
 	}
@@ -99,4 +102,20 @@ func (qc *QueueCore) DeleteMessage(id uint64) error {
 	}
 
 	return fmt.Errorf("Message %d was not found for deletion: %w", id, ErrNoSuchMessage)
+}
+
+func (qc *QueueCore) PollMessage() (Message, bool) {
+	timer := time.NewTimer(qc.Config.PollTime)
+	defer timer.Stop()
+
+	select {
+	case _, ok := <-qc.ReadyMessageSema:
+		if ok {
+			return qc.PopMessage()
+		} else {
+			return Message{}, false
+		}
+	case <-timer.C:
+		return Message{}, false
+	}
 }

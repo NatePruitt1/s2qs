@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -40,25 +41,30 @@ func (ht *HTTPTransport) PopMessageHandler() http.Handler {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			log.Printf("Queue %s Pop: ID path could not be converted to number.\n", r.PathValue("id"))
 			return
 		}
 
 		queue, ok := ht.Queues[id]
 		if !ok || queue == nil {
 			http.Error(w, ErrNoSuchQueue.Error(), http.StatusNotFound)
+			log.Printf("Queue %d Pop: Queue not found.", id)
 			return
 		}
 
-		msg, ok := queue.PopMessage()
+		msg, ok := queue.PollMessage()
 		if !ok {
 			http.Error(w, "No message to pull.", http.StatusNotFound)
+			log.Printf("Queue %d Pop: No message to pop.", id)
 			return
 		}
 
 		b, _ := json.Marshal(msg)
+		w.WriteHeader(http.StatusAccepted)
 		w.Write(b)
 		w.Header().Add("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
+
+		log.Printf("Queue %d Pop: Pop successful. Sending Message: %v\n", id, msg)
 		return
 	})
 }
@@ -68,12 +74,14 @@ func (ht *HTTPTransport) PushMessageHandler() http.Handler {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			log.Printf("Queue %s Push: ID path could not be converted to number.\n", r.PathValue("id"))
 			return
 		}
 
 		queue, ok := ht.Queues[id]
 		if !ok || queue == nil {
 			http.Error(w, ErrNoSuchQueue.Error(), http.StatusNotFound)
+			log.Printf("Queue %d Push: Queue not found.", id)
 			return
 		}
 
@@ -81,11 +89,13 @@ func (ht *HTTPTransport) PushMessageHandler() http.Handler {
 		dec := json.NewDecoder(r.Body)
 		if err := dec.Decode(&raw); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
+			log.Printf("Queue %d Push: Invalid JSON %v\n", id, r.Body)
 			return
 		}
 
 		if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 			http.Error(w, "Request body must contain a single JSON value", http.StatusBadRequest)
+			log.Printf("Queue %d Push: Double JSON data found: %v.\nJSON already found: %v\n", r.Body, raw)
 			return
 		}
 
@@ -93,10 +103,12 @@ func (ht *HTTPTransport) PushMessageHandler() http.Handler {
 		err = queue.PushMessage(msg)
 		if err != nil {
 			http.Error(w, "Error pushing message", http.StatusInternalServerError)
+			log.Printf("Queue %d Push: Could not push message: %v\n", msg)
 			return
 		}
 
 		w.WriteHeader(http.StatusAccepted)
+		log.Printf("Queue %d Push: Completed Push.")
 	})
 }
 
@@ -105,28 +117,33 @@ func (ht *HTTPTransport) DeleteMessageHandler() http.Handler {
 		id, err := strconv.Atoi(r.PathValue("id"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			log.Printf("Queue %s Delete UNK: Failed to parse ID path value.", r.PathValue("id"))
 			return
 		}
 
 		mid, err := strconv.Atoi(r.PathValue("mid"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			log.Printf("Queue %d Delete %s: Failed to parse message ID path value (/{mid}). Error: %v", id, r.PathValue("mid"), err)
 			return
 		}
 
 		queue, ok := ht.Queues[id]
 		if !ok || queue == nil {
 			http.Error(w, ErrNoSuchQueue.Error(), http.StatusNotFound)
+			log.Printf("Queue %d Delete %d: Failed to find queue with ID.", id, mid)
 			return
 		}
 
 		err = queue.DeleteMessage(uint64(mid))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
+			log.Printf("Queue %d Delete %d: Failed to delete message. Error: %v", id, mid, err)
 			return
 		}
 
 		w.WriteHeader(http.StatusAccepted)
+		log.Printf("Queue %d Delete %d: Delete Successful.", id, mid)
 		return
 	})
 }

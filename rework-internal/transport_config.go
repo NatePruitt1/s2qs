@@ -19,6 +19,7 @@ type QueueTransportConfig struct {
 	VisibilityTimeout time.Duration `yaml:"in_flight_time"`
 	DelayTimeout      time.Duration `yaml:"delay_time"`
 	RetainTime        time.Duration `yaml:"retention_time"`
+	PollTime          time.Duration `yaml:"poll_time"`
 
 	DLQRetries int  `yaml:"dlq_retries"`
 	UseDLQ     bool `yaml:"use_dlq"`
@@ -53,6 +54,7 @@ func LoadConfig(filename string) *HTTPTransport {
 			RetainTime:        cfg.Queues[q].RetainTime,
 			MessageDelay:      cfg.Queues[q].DelayTimeout,
 			DLQRetries:        cfg.Queues[q].DLQRetries,
+			PollTime:          cfg.Queues[q].PollTime,
 			DLQConfig:         dlqid,
 		}
 		queues[cfg.Queues[q].Id] = qcfg.ToQueue(&transport)

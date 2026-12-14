@@ -26,6 +26,7 @@ func (qc *QueueCore) Reap() {
 	msg, ok = qc.HiddenMessages.PeekMsg()
 	for ok && reapTime.After(msg.ReadyTime) && msg.Deleted == false {
 		msg = qc.HiddenMessages.PopMsg()
+
 		if msg.SendCount >= uint64(qc.Config.DLQRetries) {
 			msg.Deleted = true
 			// We need to inject a callback to use to send to DLQ here. This callback should put the
@@ -33,6 +34,7 @@ func (qc *QueueCore) Reap() {
 			go qc.DLQFunc(qc.DLQId, *msg)
 		} else {
 			qc.ReadyMessages.Put(msg)
+			qc.ReadyMessageSema <- 1
 		}
 
 		msg, ok = qc.HiddenMessages.PeekMsg()
@@ -43,7 +45,7 @@ func (qc *QueueCore) Reap() {
 	for ok && reapTime.After(msg.ReadyTime) && msg.Deleted == false {
 		msg = qc.DelayedMessages.PopMsg()
 		qc.ReadyMessages.Put(msg)
-
+		qc.ReadyMessageSema <- 1
 		msg, ok = qc.DelayedMessages.PeekMsg()
 	}
 
