@@ -1,4 +1,4 @@
-package reworkinternal
+package internal
 
 type MessageHeap []*Message
 

@@ -1,11 +1,9 @@
 package main
 
-import (
-	reworkinternal "ssqs/rework-internal"
-)
+import "ssqs/internal"
 
 func main() {
-	transport := reworkinternal.LoadConfig("./simple.yaml")
+	transport := internal.LoadConfig("./simple.yaml")
 	transport.Start()
 
 }

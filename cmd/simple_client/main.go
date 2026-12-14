@@ -3,11 +3,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	reworkinternal "ssqs/rework-internal"
+	"ssqs/internal"
 )
 
 func main() {
-	client := reworkinternal.NewClient("http://localhost:8080", 0)
+	client := internal.NewClient("http://localhost:8080", 0)
 	for range 100 {
 		data := map[string]string{
 			"message": "hello",

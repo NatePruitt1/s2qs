@@ -1,50 +1,40 @@
 package internal
 
 import (
-	"encoding/binary"
+	"encoding/json"
 	"time"
 )
 
-type uint128BE [16]byte
+type MessageState string
 
-const MAX_BYTE = ^byte(0)
-
-func FromUint64s(hi, lo uint64) uint128BE {
-	var u uint128BE
-	binary.BigEndian.PutUint64(u[0:8], hi)
-	binary.BigEndian.PutUint64(u[8:16], lo)
-	return u
-}
-
-func (u *uint128BE) LoadUint64s(hi, lo uint64) {
-	binary.BigEndian.PutUint64(u[0:8], hi)
-	binary.BigEndian.PutUint64(u[8:16], lo)
-}
-
-func (u *uint128BE) AddOne() {
-	for i := 15; i >= 0; i-- {
-		u[i] += 1
-		if u[i] != 0 {
-			break
-		}
-	}
-}
+const (
+	READY   MessageState = "READY"
+	DELAYED MessageState = "DELAY"
+	HIDDEN  MessageState = "HIDDEN"
+)
 
 type Message struct {
-	SeqID                uint128BE `json:"message_id"`
-	Retries              int       `json:"-"`
-	DelayStartTimestamp  time.Time `json:"-"`
-	ExpireStartTimestamp time.Time `json:"-"`
-	HiddenStartTimestamp time.Time `json:"-"`
-	Data                 []byte    `json:"data"`
+	Deleted      bool             `json:"deleted"`
+	Data         *json.RawMessage `json:"data"`
+	State        MessageState     `json:"-"`
+	CreationTime time.Time        `json:"creation"`
+	ReadyTime    time.Time        `json:"-"`
+	ExpireTime   time.Time        `json:"expire"`
+	MessageId    uint64           `json:"id"`
+	SendCount    uint64           `json:"sent_count"`
 }
 
-func NewMessage(seqId uint128BE, data []byte, delayStart time.Time, expireStart time.Time) Message {
-	return Message{
-		SeqID:                seqId,
-		Retries:              0,
-		DelayStartTimestamp:  delayStart,
-		ExpireStartTimestamp: expireStart,
-		Data:                 data,
+func NewMessage(id uint64, data *json.RawMessage, state MessageState, cfg QueueConfig) *Message {
+	startTime := time.Now()
+
+	return &Message{
+		Deleted:      false,
+		Data:         data,
+		State:        state,
+		CreationTime: startTime,
+		ReadyTime:    startTime,
+		ExpireTime:   startTime.Add(cfg.RetainTime),
+		MessageId:    id,
+		SendCount:    0,
 	}
 }

@@ -3,17 +3,17 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	reworkinternal "ssqs/rework-internal"
+	"ssqs/internal"
 )
 
 func main() {
-	client := reworkinternal.NewClient("http://localhost:8080", 0)
+	client := internal.NewClient("http://localhost:8080", 0)
 
 	go sendData(client)
 	getAndProcess(client)
 }
 
-func sendData(client *reworkinternal.Client) {
+func sendData(client *internal.Client) {
 	msg := map[string]int{
 		"a": 0,
 		"b": 0,
@@ -30,7 +30,7 @@ func sendData(client *reworkinternal.Client) {
 	}
 }
 
-func getAndProcess(client *reworkinternal.Client) {
+func getAndProcess(client *internal.Client) {
 	for range 100 {
 		msg, ok := client.Pop()
 		if ok != nil {

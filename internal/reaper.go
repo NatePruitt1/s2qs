@@ -1,4 +1,4 @@
-package reworkinternal
+package internal
 
 import (
 	"time"
