@@ -22,6 +22,7 @@ type Message struct {
 	ExpireTime   time.Time        `json:"expire"`
 	MessageId    uint64           `json:"id"`
 	SendCount    uint64           `json:"sent_count"`
+	DeleteHandle DeleteHandle     `json:"delete_handle"`
 }
 
 func NewMessage(id uint64, data *json.RawMessage, state MessageState, cfg QueueConfig) *Message {

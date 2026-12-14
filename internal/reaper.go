@@ -17,6 +17,10 @@ func (qc *QueueCore) Reap() {
 		qc.ExpireList.PopMsg()
 		msg.Deleted = true
 
+		if msg.State == READY {
+			qc.PopReadySemaNonBlocking()
+		}
+
 		// Peek the next message, for loop check sees if it is expired.
 		msg, ok = qc.ExpireList.PeekMsg()
 	}
@@ -33,8 +37,8 @@ func (qc *QueueCore) Reap() {
 			// message in a channel that then routes it to the correct channel.
 			go qc.DLQFunc(qc.DLQId, *msg)
 		} else {
-			qc.ReadyMessages.Put(msg)
-			qc.ReadyMessageSema <- 1
+			msg.SendCount += 1
+			qc.AddToReady(msg)
 		}
 
 		msg, ok = qc.HiddenMessages.PeekMsg()
@@ -44,8 +48,7 @@ func (qc *QueueCore) Reap() {
 	msg, ok = qc.DelayedMessages.PeekMsg()
 	for ok && reapTime.After(msg.ReadyTime) && msg.Deleted == false {
 		msg = qc.DelayedMessages.PopMsg()
-		qc.ReadyMessages.Put(msg)
-		qc.ReadyMessageSema <- 1
+		qc.AddToReady(msg)
 		msg, ok = qc.DelayedMessages.PeekMsg()
 	}
 

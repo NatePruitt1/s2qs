@@ -32,7 +32,7 @@ func (cfg *QueueConfig) ToQueue(transport *HTTPTransport) *QueueCore {
 		Salt:             "not implemented",
 		Config:           *cfg,
 		Lock:             sync.RWMutex{},
-		ReadyMessageSema: make(chan int, 1024),
+		ReadyMessageSema: make(chan uint8, 0x40000),
 		DLQId:            cfg.DLQConfig,
 		DLQFunc:          redriveFunc,
 		ParentTransport:  transport,

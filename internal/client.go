@@ -67,8 +67,15 @@ func (c *Client) Pop() (*Message, error) {
 	}
 }
 
-func (c *Client) Delete(messageId int) error {
-	req, err := http.NewRequest("DELETE", c.Addr+"/del/"+strconv.Itoa(c.QueueId)+"/"+strconv.Itoa(messageId), nil)
+func (c *Client) Delete(msg *Message) error {
+	req, err := http.NewRequest("DELETE", c.Addr+"/del/"+strconv.Itoa(c.QueueId)+"/"+strconv.Itoa(int(msg.MessageId)), nil)
+
+	marshalledHandle, err := msg.DeleteHandle.MarshalText()
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("X-Delete-Handle", string(marshalledHandle))
 	if err != nil {
 		return err
 	}

@@ -14,16 +14,17 @@ import (
 type ReDriveFunc func(targetQueueId int, msg Message) error
 
 type QueueCore struct {
-	Messages         map[uint64]*Message
-	ReadyMessages    mpmc.RingBuffer[*Message]
-	DelayedMessages  MessageHeap
-	HiddenMessages   MessageHeap
-	ExpireList       MessageHeap
-	CurrId           atomic.Uint64
-	Salt             string
+	Messages        map[uint64]*Message
+	ReadyMessages   mpmc.RingBuffer[*Message]
+	DelayedMessages MessageHeap
+	HiddenMessages  MessageHeap
+	ExpireList      MessageHeap
+	CurrId          atomic.Uint64
+	Salt            string
+
 	Config           QueueConfig
 	Lock             sync.RWMutex
-	ReadyMessageSema chan int
+	ReadyMessageSema chan uint8
 
 	DLQFunc         ReDriveFunc
 	DLQId           int
@@ -32,6 +33,7 @@ type QueueCore struct {
 
 var ErrNoSuchMessage = errors.New("message not found.")
 var ErrIdInUse = errors.New("message id already in use.")
+var ErrDeleteHandleInvalid = errors.New("invalid delete handler.")
 
 func (qc *QueueCore) getId() uint64 {
 	return qc.CurrId.Add(1)
@@ -48,22 +50,16 @@ func (qc *QueueCore) PushMessage(msg *Message) error {
 	state := READY
 	if qc.Config.MessageDelay != 0 {
 		state = DELAYED
-		msg.ReadyTime = time.Now().Add(qc.Config.MessageDelay)
 	}
 
-	if _, ok := qc.Messages[msg.MessageId]; ok {
-		return ErrIdInUse
+	if err := qc.TrackMessage(msg); err != nil {
+		return err
 	}
-
-	qc.Messages[msg.MessageId] = msg
-
-	qc.ExpireList.PushMsg(msg)
 
 	if state == READY {
-		qc.ReadyMessages.Enqueue(msg)
-		qc.ReadyMessageSema <- 1
+		qc.AddToReady(msg)
 	} else {
-		qc.DelayedMessages.PushMsg(msg)
+		qc.AddToDelay(msg)
 	}
 
 	return nil
@@ -74,31 +70,29 @@ func (qc *QueueCore) PopMessage() (Message, bool) {
 	qc.Lock.Lock()
 	defer qc.Lock.Unlock()
 
-	for !qc.ReadyMessages.IsEmpty() {
-		msg, err := qc.ReadyMessages.Dequeue()
-		if err != nil {
-			return Message{}, false
-		}
+	msg, ok := qc.RemoveValidMessageFromReady()
+	if ok && msg != nil {
+		finMessage := *msg
+		finMessage.DeleteHandle = qc.getDeleteHandle(msg)
 
-		if _, ok := qc.Messages[msg.MessageId]; ok && msg.Deleted == false {
-			qc.Messages[msg.MessageId].State = DELAYED
-			qc.Messages[msg.MessageId].ReadyTime = time.Now().Add(qc.Config.VisibilityTimeout)
-			qc.HiddenMessages.PushMsg(msg)
-			msg.SendCount += 1
-			return *msg, true
-		}
+		qc.AddToHidden(msg)
+		return finMessage, true
 	}
 
 	return Message{}, false
 }
 
-func (qc *QueueCore) DeleteMessage(id uint64) error {
+func (qc *QueueCore) DeleteMessage(id uint64, deleteHandle DeleteHandle) error {
 	qc.Lock.Lock()
 	defer qc.Lock.Unlock()
 
-	if _, ok := qc.Messages[id]; ok {
-		qc.Messages[id].Deleted = true
-		return nil
+	if msg, ok := qc.Messages[id]; ok {
+		if qc.checkDeleteHandle(msg, deleteHandle) {
+			qc.Messages[id].Deleted = true
+			return nil
+		} else {
+			return ErrDeleteHandleInvalid
+		}
 	}
 
 	return fmt.Errorf("Message %d was not found for deletion: %w", id, ErrNoSuchMessage)

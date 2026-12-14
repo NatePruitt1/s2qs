@@ -31,7 +31,7 @@ func sendData(client *internal.Client) {
 }
 
 func getAndProcess(client *internal.Client) {
-	for range 100 {
+	for range 101 {
 		msg, ok := client.Pop()
 		if ok != nil {
 			panic("Message not found")
@@ -41,7 +41,7 @@ func getAndProcess(client *internal.Client) {
 		json.Unmarshal(*msg.Data, &data)
 
 		fmt.Printf("Ans: %d\n", data["a"]+data["b"])
-		err := client.Delete(int(msg.MessageId))
+		err := client.Delete(msg)
 		if err != nil {
 			panic(err)
 		}

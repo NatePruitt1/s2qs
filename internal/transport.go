@@ -65,7 +65,6 @@ func (ht *HTTPTransport) PopMessageHandler() http.Handler {
 		w.Header().Add("Content-Type", "application/json")
 
 		log.Printf("Queue %d Pop: Pop successful. Sending Message: %v\n", id, msg)
-		return
 	})
 }
 
@@ -95,7 +94,7 @@ func (ht *HTTPTransport) PushMessageHandler() http.Handler {
 
 		if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 			http.Error(w, "Request body must contain a single JSON value", http.StatusBadRequest)
-			log.Printf("Queue %d Push: Double JSON data found: %v.\nJSON already found: %v\n", r.Body, raw)
+			log.Printf("Queue %d Push: Double JSON data found: %v.\nJSON already found: %v\n", r.Body, raw, err)
 			return
 		}
 
@@ -103,12 +102,12 @@ func (ht *HTTPTransport) PushMessageHandler() http.Handler {
 		err = queue.PushMessage(msg)
 		if err != nil {
 			http.Error(w, "Error pushing message", http.StatusInternalServerError)
-			log.Printf("Queue %d Push: Could not push message: %v\n", msg)
+			log.Printf("Queue %d Push: Could not push message: %v\n", id, msg)
 			return
 		}
 
 		w.WriteHeader(http.StatusAccepted)
-		log.Printf("Queue %d Push: Completed Push.")
+		log.Printf("Queue %d Push: Completed Push.", id)
 	})
 }
 
@@ -128,6 +127,20 @@ func (ht *HTTPTransport) DeleteMessageHandler() http.Handler {
 			return
 		}
 
+		handle := r.Header.Get("X-Delete-Handle")
+		if handle == "" {
+			http.Error(w, ErrDeleteHandleInvalid.Error(), http.StatusUnauthorized)
+			log.Printf("Queue %d Delete %d: Empty X-Delete-Handle header.", id, mid)
+			return
+		}
+
+		var finalHandle DeleteHandle
+		if err = finalHandle.UnmarshalText([]byte(handle)); err != nil {
+			http.Error(w, ErrDeleteHandleInvalid.Error(), http.StatusUnauthorized)
+			log.Printf("Queue %d Delete %d: X-Delete-Handler header failed to parse. Header: %s", id, mid, handle)
+			return
+		}
+
 		queue, ok := ht.Queues[id]
 		if !ok || queue == nil {
 			http.Error(w, ErrNoSuchQueue.Error(), http.StatusNotFound)
@@ -135,7 +148,7 @@ func (ht *HTTPTransport) DeleteMessageHandler() http.Handler {
 			return
 		}
 
-		err = queue.DeleteMessage(uint64(mid))
+		err = queue.DeleteMessage(uint64(mid), finalHandle)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			log.Printf("Queue %d Delete %d: Failed to delete message. Error: %v", id, mid, err)
@@ -144,7 +157,6 @@ func (ht *HTTPTransport) DeleteMessageHandler() http.Handler {
 
 		w.WriteHeader(http.StatusAccepted)
 		log.Printf("Queue %d Delete %d: Delete Successful.", id, mid)
-		return
 	})
 }
 
