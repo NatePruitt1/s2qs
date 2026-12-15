@@ -191,13 +191,32 @@ periodically.
 ### Results
 
 Latencies are in milliseconds. End-to-end time is measured with a 1 ms clock, so
-values below 1 ms show as <1.
+values below 1 ms show as <1. Three runs on the rates of 5,000, 10,000, and 20,000 msgs/s 
+on the aforementioned setup. Ranges show the lowest and highest value across the three runs.
 
-| Target Rate (msgs/s) | Actual Rate (msgs/s) | Push p50 | Push p95 | Push p99 | Delete p95 | Delete p99 | End-to-end p50 | End-to-end p95 | End-to-end p99 | Dropped |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 5,000 | 5,000 | 0.06 | 0.17 | 0.40-0.51 | 0.11-0.12 | 0.24-0.27 | <1 | 1 | 1 | 21-28 |
-| 10,000 | 10,000 | 0.07 | 0.14 | 1.36-1.56 | 0.13 | 0.73-0.83 | <1 | 1 | 1-2 | 0-11 |
-| 20,000 | 19,919-19,995 | 0.18-0.19 | 2.13-3.01 | 6.36-8.10 | 1.35-1.77 | 4.09-5.16 | <1 | 2-3 | 7-10 | 312-4889 |
+**Throughput**
+
+| Target rate (msgs/s) | Actual rate (msgs/s) | Dropped |
+|---|---|---|
+| 5,000 | 5,000 | 21–28 |
+| 10,000 | 10,000 | 0–11 |
+| 20,000 | 19,919–19,995 | 312–4,889 |
+
+**Request latency (ms)**
+
+| Rate (msgs/s) | Push p50 | Push p95 | Push p99 | Delete p95 | Delete p99 |
+|---|---|---|---|---|---|
+| 5,000 | 0.06 | 0.17 | 0.40–0.51 | 0.11–0.12 | 0.24–0.27 |
+| 10,000 | 0.07 | 0.14 | 1.36–1.56 | 0.13 | 0.73–0.83 |
+| 20,000 | 0.18–0.19 | 2.13–3.01 | 6.36–8.10 | 1.35–1.77 | 4.09–5.16 |
+
+**End-to-end time in the queue (ms)**
+
+| Rate (msgs/s) | p50 | p95 | p99 |
+|---|---|---|---|
+| 5,000 | <1 | 1 | 1 |
+| 10,000 | <1 | 1 | 1–2 |
+| 20,000 | <1 | 2–3 | 7–10 |
 
 Every message pushed was delivered and deleted, with no failed requests and no
 redeliveries. "Dropped" counts pushes k6 couldn't start on schedule.
