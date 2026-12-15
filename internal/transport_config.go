@@ -26,13 +26,15 @@ type QueueTransportConfig struct {
 	DLQId      int  `yaml:"dlq_id"`
 }
 
-func LoadConfig(filename string) *HTTPTransport {
+func TransportFromConfigFile(filename string) *HTTPTransport {
+	return FromConfig(LoadConfig(filename))
+}
+
+func LoadConfig(filename string) TransportConfig {
 	data, err := os.ReadFile(filename)
 	if err != nil {
 		panic(err)
 	}
-
-	var transport HTTPTransport
 
 	var cfg TransportConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
@@ -42,7 +44,11 @@ func LoadConfig(filename string) *HTTPTransport {
 	if err = CheckConfig(cfg); err != nil {
 		panic(err)
 	}
+	return cfg
+}
 
+func FromConfig(cfg TransportConfig) *HTTPTransport {
+	var transport HTTPTransport
 	queues := make(map[int]*QueueCore)
 	for q := range cfg.Queues {
 		dlqid := -1

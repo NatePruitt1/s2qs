@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"log"
 	"time"
 )
 
@@ -19,17 +18,15 @@ func (q *QueueCore) TrackMessage(msg *Message) error {
 
 func (q *QueueCore) AddToReady(msg *Message) {
 	msg.State = READY
-	log.Printf("Pushing Message")
-	q.ReadyMessageSema <- 1
-	q.ReadyMessages.Enqueue(msg)
+	q.signalReady()
+	q.ReadyMessages = append(q.ReadyMessages, msg)
 }
 
 func (q *QueueCore) RemoveValidMessageFromReady() (*Message, bool) {
-	for !q.ReadyMessages.IsEmpty() {
-		msg, err := q.ReadyMessages.Dequeue()
-		if err != nil {
-			return nil, false
-		}
+	for len(q.ReadyMessages) > 0 {
+		msg := q.ReadyMessages[0]
+		q.ReadyMessages[0] = nil
+		q.ReadyMessages = q.ReadyMessages[1:]
 
 		if _, ok := q.Messages[msg.MessageId]; ok && msg.Deleted == false {
 			return msg, true
@@ -49,13 +46,4 @@ func (q *QueueCore) AddToHidden(msg *Message) {
 	msg.State = HIDDEN
 	msg.ReadyTime = time.Now().Add(q.Config.VisibilityTimeout)
 	q.HiddenMessages.PushMsg(msg)
-}
-
-func (q *QueueCore) PopReadySemaNonBlocking() bool {
-	select {
-	case _, ok := <-q.ReadyMessageSema:
-		return ok
-	default:
-		return false
-	}
 }

@@ -1,9 +1,12 @@
 package main
 
-import "ssqs/internal"
+import (
+	"context"
+	"ssqs/internal"
+)
 
 func main() {
-	transport := internal.LoadConfig("./simple.yaml")
-	transport.Start()
+	transport := internal.TransportFromConfigFile("./simple.yaml")
+	transport.Start(context.Background())
 
 }

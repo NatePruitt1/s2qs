@@ -3,8 +3,6 @@ package internal
 import (
 	"sync"
 	"time"
-
-	"github.com/hedzr/go-ringbuf/v2/mpmc"
 )
 
 type QueueConfig struct {
@@ -24,17 +22,17 @@ func (cfg *QueueConfig) ToQueue(transport *HTTPTransport) *QueueCore {
 		redriveFunc = func(targetQueueId int, msg Message) error { return nil }
 	}
 	return &QueueCore{
-		Messages:         make(map[uint64]*Message),
-		ReadyMessages:    mpmc.New[*Message](0x40000), // approx 2mb ring buffer, assuming each pointer is an 8 byte address (different on non 64bit arch)
-		DelayedMessages:  make(MessageHeap, 0, 1024),
-		HiddenMessages:   make(MessageHeap, 0, 1024),
-		ExpireList:       make(MessageHeap, 0, 1024),
-		Salt:             "not implemented",
-		Config:           *cfg,
-		Lock:             sync.RWMutex{},
-		ReadyMessageSema: make(chan uint8, 0x40000),
-		DLQId:            cfg.DLQConfig,
-		DLQFunc:          redriveFunc,
-		ParentTransport:  transport,
+		Messages:        make(map[uint64]*Message),
+		ReadyMessages:   make([]*Message, 0, 1024), // approx 2mb ring buffer, assuming each pointer is an 8 byte address (different on non 64bit arch)
+		DelayedMessages: NewReadyTimeHeap(1024),
+		HiddenMessages:  NewReadyTimeHeap(1024),
+		ExpireList:      NewExpireTimeHeap(1024),
+		Salt:            "not implemented",
+		Config:          *cfg,
+		Lock:            sync.RWMutex{},
+		readySignal:     make(chan struct{}, 1),
+		DLQId:           cfg.DLQConfig,
+		DLQFunc:         redriveFunc,
+		ParentTransport: transport,
 	}
 }

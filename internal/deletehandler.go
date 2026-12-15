@@ -23,7 +23,7 @@ func (qc *QueueCore) getDeleteHandle(msg *Message) DeleteHandle {
 	hasher.Write([]byte(qc.Salt))
 
 	var hash DeleteHandle
-
+	hasher.Sum(hash[:0])
 	return hash
 }
 

@@ -11,28 +11,26 @@ func (qc *QueueCore) Reap() {
 	reapTime := time.Now()
 
 	// Mark all expired messages as deleted.
-	msg, ok := qc.ExpireList.PeekMsg()
-	for ok && reapTime.After(msg.ExpireTime) {
-		// Remove the top expired message
+	for msg, ok := qc.ExpireList.PeekMsg(); ok && reapTime.After(msg.ExpireTime); msg, ok = qc.ExpireList.PeekMsg() {
 		qc.ExpireList.PopMsg()
-		msg.Deleted = true
-
-		if msg.State == READY {
-			qc.PopReadySemaNonBlocking()
+		if msg.Deleted {
+			continue
 		}
-
-		// Peek the next message, for loop check sees if it is expired.
-		msg, ok = qc.ExpireList.PeekMsg()
+		msg.Deleted = true
+		delete(qc.Messages, msg.MessageId)
 	}
 
 	// Move all inflight messages that are not deleted into the ready queue. If the send count
 	// is above the dlq count, send it to the DLQ and mark as deleted.
-	msg, ok = qc.HiddenMessages.PeekMsg()
-	for ok && reapTime.After(msg.ReadyTime) && msg.Deleted == false {
-		msg = qc.HiddenMessages.PopMsg()
+	for msg, ok := qc.HiddenMessages.PeekMsg(); ok && reapTime.After(msg.ReadyTime); msg, ok = qc.HiddenMessages.PeekMsg() {
+		qc.HiddenMessages.PopMsg()
+		if msg.Deleted {
+			continue
+		}
 
 		if msg.SendCount >= uint64(qc.Config.DLQRetries) {
 			msg.Deleted = true
+			delete(qc.Messages, msg.MessageId)
 			// We need to inject a callback to use to send to DLQ here. This callback should put the
 			// message in a channel that then routes it to the correct channel.
 			go qc.DLQFunc(qc.DLQId, *msg)
@@ -40,22 +38,19 @@ func (qc *QueueCore) Reap() {
 			msg.SendCount += 1
 			qc.AddToReady(msg)
 		}
-
-		msg, ok = qc.HiddenMessages.PeekMsg()
 	}
 
 	// Move all delayed messages that are ready into the ready queue.
-	msg, ok = qc.DelayedMessages.PeekMsg()
-	for ok && reapTime.After(msg.ReadyTime) && msg.Deleted == false {
-		msg = qc.DelayedMessages.PopMsg()
+	for msg, ok := qc.DelayedMessages.PeekMsg(); ok && reapTime.After(msg.ReadyTime); msg, ok = qc.DelayedMessages.PeekMsg() {
+		qc.DelayedMessages.PopMsg()
+		if msg.Deleted {
+			continue
+		}
 		qc.AddToReady(msg)
-		msg, ok = qc.DelayedMessages.PeekMsg()
 	}
 
-	// Drop all deleted messages from the map.
-	for k, v := range qc.Messages {
-		if v.Deleted == true {
-			delete(qc.Messages, k)
-		}
-	}
+	// Drop all deleted messages from the expiry heap.
+	// This is inefficient but it avoids the worst case scenario for message garbage collection on every message.
+	qc.ExpireList.Compact()
+
 }

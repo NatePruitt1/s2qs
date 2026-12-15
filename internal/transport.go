@@ -18,6 +18,7 @@ import (
 type HTTPTransport struct {
 	Queues map[int]*QueueCore
 	Listen string
+	Server *http.Server
 }
 
 var ErrNoSuchQueue = errors.New("no queue with id exists.")
@@ -155,7 +156,7 @@ func (ht *HTTPTransport) DeleteMessageHandler() http.Handler {
 			return
 		}
 
-		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(http.StatusNoContent)
 		log.Printf("Queue %d Delete %d: Delete Successful.", id, mid)
 	})
 }
@@ -166,9 +167,8 @@ func (ht *HTTPTransport) GetMessageHandler() http.Handler {
 	})
 }
 
-func (httpTransport *HTTPTransport) Start() {
-	// Start the Reaper thread.
-	rootCtx := context.Background()
+func (httpTransport *HTTPTransport) StartWithListener(ln net.Listener, ctx context.Context) {
+	// Start the Reaper thread
 
 	ticker := time.NewTicker(250 * time.Millisecond)
 	for _, v := range httpTransport.Queues {
@@ -177,7 +177,7 @@ func (httpTransport *HTTPTransport) Start() {
 
 			for {
 				select {
-				case <-rootCtx.Done():
+				case <-ctx.Done():
 					return
 				case <-ticker.C:
 					v.Reap()
@@ -193,16 +193,26 @@ func (httpTransport *HTTPTransport) Start() {
 	mux.HandleFunc("GET /get/{id}/{mid}", httpTransport.GetMessageHandler().ServeHTTP)
 
 	server := &http.Server{
-		Addr:    httpTransport.Listen,
 		Handler: mux,
 		BaseContext: func(_ net.Listener) context.Context {
-			return rootCtx
+			return ctx
 		},
 	}
 
-	err := http.ListenAndServe(server.Addr, server.Handler)
+	httpTransport.Server = server
+
+	err := server.Serve(ln)
 	if err != nil {
-		rootCtx.Done()
+		ctx.Done()
+	}
+}
+
+func (httpTransport *HTTPTransport) Start(ctx context.Context) {
+	listener, err := net.Listen("tcp", httpTransport.Listen)
+	if err != nil {
+		ctx.Done()
 		panic(err)
 	}
+
+	httpTransport.StartWithListener(listener, ctx)
 }
