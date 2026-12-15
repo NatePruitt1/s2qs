@@ -35,6 +35,7 @@ func (c *Client) Push(data json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
 		return errors.New("failed to push data.")
@@ -53,6 +54,7 @@ func (c *Client) Pop() (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer resp.Body.Close()
 
 	if resp.StatusCode < 300 {
 		var msg Message
@@ -69,6 +71,9 @@ func (c *Client) Pop() (*Message, error) {
 
 func (c *Client) Delete(msg *Message) error {
 	req, err := http.NewRequest("DELETE", c.Addr+"/del/"+strconv.Itoa(c.QueueId)+"/"+strconv.Itoa(int(msg.MessageId)), nil)
+	if err != nil {
+		return err
+	}
 
 	marshalledHandle, err := msg.DeleteHandle.MarshalText()
 	if err != nil {
@@ -76,14 +81,12 @@ func (c *Client) Delete(msg *Message) error {
 	}
 
 	req.Header.Set("X-Delete-Handle", string(marshalledHandle))
-	if err != nil {
-		return err
-	}
 
 	resp, err := c.WorkClient.Do(req)
 	if err != nil {
 		return err
 	}
+	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
 		return errors.New("message could not be deleted.")

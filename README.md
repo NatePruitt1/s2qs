@@ -8,8 +8,8 @@ queues and long polling, all over a small HTTP API.
 on a single queue, with every message delivered and deleted. See [Benchmarks](#benchmarks).
 
 **Status:** core queue semantics, long polling, and the benchmarks are complete. In progress:
-Moving the public API out of internal/, a write-ahead log for durability, and multi-lock
-implementations to decouple latency from single core performance.
+moving the public API out of `internal/`, a write-ahead log for durability, and multi-lock
+implementations to remove the single-core throughput limit.
 
 ## Features
 
@@ -22,8 +22,6 @@ implementations to decouple latency from single core performance.
 - **Dead-letter queue**: a message delivered more than `dlq_retries` times is moved to another queue
 - **YAML configuration** for any number of queues
 - **Go client** (`internal/client.go`)
-
-**Planned:** `GET /get/{id}/{mid}` (look up a message without popping it) and reading from the DLQ.
 
 ## Quick start
 
@@ -51,10 +49,8 @@ curl -X DELETE localhost:8080/del/0/<id> -H "X-Delete-Handle: <delete_handle>"
 | Method | Path | Request | Success | Errors |
 |---|---|---|---|---|
 | `POST` | `/push/{queue}` | One JSON value as the body | `202 Accepted` | `400` invalid or multiple JSON values, `404` no such queue, `500` push failed |
-| `GET` | `/pop/{queue}` | none | `202 Accepted` with the message as JSON | `404` no message arrived within `poll_time`, or no such queue |
+| `GET` | `/pop/{queue}` | none | `200 OK` with the message as JSON | `404` no message arrived within `poll_time`, or no such queue |
 | `DELETE` | `/del/{queue}/{id}` | `X-Delete-Handle` header | `204 No Content` | `401` missing or malformed handle, `404` message not found, already deleted, or handle doesn't match |
-
-<!-- TODO: pop returning 202 rather than 200 is unusual. Consider changing it to 200 before publishing. -->
 
 Example pop response:
 
@@ -136,13 +132,9 @@ structure after it has been removed from the old one.
 Delete and expiry can affect a message anywhere in a heap. Rather than remove it from
 the middle, the queue marks it deleted, removes it from the map and frees its payload.
 The dead entry is discarded when it reaches the front of its structure. A dead message
-can't come back, so a single `Deleted` check is enough when one is found. This partial-lazy
-deletion allows us to combine the ease of lazy deletion with the determinism of synchronous
-deletion, gaining benefits from both.
-
-The expiry heap can hold dead messages for up to `retention_time`, so it is compacted
-periodically.
-
+can't come back, so a single `Deleted` check is enough when one is found. State changes 
+only happen at the head of each structure, so there's no index bookkeeping. Dead entries
+only linger until they reach the front of their structure, except in the expiry heap, which is compacted.
 
 ### Concurrency
 
@@ -182,8 +174,6 @@ periodically.
 - k6 and the server on the same machine over loopback
 - One queue
 - Server request logging **on**
-
-<!-- TODO: rerun with request logging off and update this list and the table. -->
 
 ### Results
 
@@ -259,12 +249,13 @@ consumers can't keep up and messages wait seconds in the queue. Two things limit
   can only use about one core.
 - **The load generator shares the CPU.** k6 and the server compete for the same 12 threads.
 
-No logging, multiple locks, and partitioning can bring these numbers down. 
+Turning off request logging, splitting the lock, and partitioning should all raise this limit.
 
 ### Reproduce
 
 ```bash
-go run ./cmd/simple_server   # in one terminal, with request logging off
+go run ./cmd/simple_server
+# In a second terminal
 k6 run fixed-rate-load-test.js
 k6 run -e RATES=20000,25000,30000 -e STAGE_DURATION=60s fixed-rate-load-test.js
 ```
@@ -273,12 +264,12 @@ k6 run -e RATES=20000,25000,30000 -e STAGE_DURATION=60s fixed-rate-load-test.js
 
 **Symptom.** In the first k6 load test, about 18 s into the run, the server stopped
 completely for exactly 60 s, then handled about 20 requests and stopped again. That 60 s
-time was suspiciously close to a timeout, like the k6 http timeout. 
+time was suspiciously close to k6's HTTP timeout. 
 
 **Evidence.** Counting push, pop and delete lines per second in the server log showed
 producers pushing about 28,600 messages/s while consumers popped about 14,100/s. When it
 stalled, the queue held 518,303 − 256,138 = 262,165 messages, which was close to the size
-of the ready queue (which at the time did not grow or shrink) and the ReadyMessages channel
+of the ready queue (which at the time did not grow or shrink) and the ReadyMessageSema channel
 which was supposed to be acting like a counted semaphore. 
 
 **Root cause.** Ready messages were counted with a buffered channel holding one token per
@@ -304,7 +295,7 @@ messages are ready. Nothing blocks while holding the mutex.
 - The ready queue was a fixed-size ring buffer whose "full" error was ignored, so
   messages were silently lost once it filled. It is now a slice that grows as needed.
 - Deleted messages were never removed from the message map. Additionally, deleted messages
-  at the head of any of the heaps cause the reaper thread to stop performing state transitions
+  at the head of any of the heaps caused the reaper thread to stop performing state transitions
   (instead of the proper behaviour, which is discarding the message.)
 
 **Result.** The same load that stalled the server after 18 s now runs to completion.
@@ -317,41 +308,36 @@ go test -race ./internal/ -skip TestSoakMessage   # fast tests with the race det
 go test ./internal/ -run TestSoakMessage          # soak test (slow)
 ```
 
-<!-- TODO: list what the tests cover. Add the heap ordering test if you haven't yet. -->
-
 The tests cover push, delete, deleting with a wrong or expired handle, and deleting
 the same message twice.
 
 ## Limitations and roadmap
 
-- **Missing feature flags.** There are no logging feature flags. Adding them will boost performance for load testing.
+- **No way to turn off request logging.** There are no logging feature flags. Adding them will boost performance for load testing.
 - **No durability.** Messages live only in memory. A write-ahead log with recovery on
   startup is the next major step.
 - **One mutex per queue** limits a single queue to roughly one core's throughput.
   Sharding a queue across several locks would remove that limit.
 - **No authentication.** The delete-handle salt is a placeholder (`"not implemented"`).
 - **Single node.** There is no replication or failover. DLQs must be on the same node as their source queue.
-- **Idiomatic naming.** The queues are identified by IDs, which is not developer friendly.
+- **Numeric queue IDs.** The queues are identified by IDs, which is not developer friendly.
+- **No maximum queue size or backpressure.** In the 40k runs, more than 200,000 messages built up. A longer overload 
+  would keep growing memory until the server ran out.
 
-### Future Features And Extensions
+### Future features And extensions
 
-- **Durable Append-Only WAL** Allow the recovery of queues with a WAL. These should have checkpoints so they do not explode 
-  in size.
-- **Mutex Sharding** Moving to a multi-lock design so that multiple operations that do not effect each other may run at once.
-  Will be more complex but should un-bound use from single-core performance.
-- **Partitioning** Moving queue data to multiple QueueCores, possibly on multiple machines, would raise the low-end latency but 
+- **Durable append-only WAL.** Allow the recovery of queues with a WAL. These should have checkpoints to bound their size.
+- **Mutex sharding.** Moving to a multi-lock design so that multiple operations that do not affect each other may run at once.
+  Will be more complex but should remove the single-core limit.
+- **Partitioning.** Moving queue data to multiple QueueCores, possibly on multiple machines, would add some latency at low load but 
   boost the saturation limit greatly, allowing us to perform horizontal scaling.
-- **Showcase Cloud Site** A simple website that allows users to log in and make queues to test them. Will require a rework of
+- **Showcase cloud site.** A simple website that allows users to log in and make queues to test them. Will require a rework of
   the HTTPTransport, but hotloading new configurations is already a feature the project could use. 
 
 ## Project layout
 
 ```
 cmd/simple_server/   server entry point, reads simple.yaml
-cmd/simple_client/   example client
-cmd/simple_sender/   example sender
 internal/            queue core, heaps, reaper, HTTP transport, Go client
 benchmarks/          saved benchmark results
 ```
-
-<!-- TODO: update if you move the public API out of internal/. -->

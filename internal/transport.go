@@ -61,9 +61,9 @@ func (ht *HTTPTransport) PopMessageHandler() http.Handler {
 		}
 
 		b, _ := json.Marshal(msg)
-		w.WriteHeader(http.StatusAccepted)
-		w.Write(b)
 		w.Header().Add("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write(b)
 
 		log.Printf("Queue %d Pop: Pop successful. Sending Message: %v\n", id, msg)
 	})
@@ -161,18 +161,12 @@ func (ht *HTTPTransport) DeleteMessageHandler() http.Handler {
 	})
 }
 
-func (ht *HTTPTransport) GetMessageHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "not implemented", http.StatusInternalServerError)
-	})
-}
-
 func (httpTransport *HTTPTransport) StartWithListener(ln net.Listener, ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
 	// Start the Reaper thread
-
-	ticker := time.NewTicker(250 * time.Millisecond)
 	for _, v := range httpTransport.Queues {
 		go func() {
+			ticker := time.NewTicker(250 * time.Millisecond)
 			defer ticker.Stop()
 
 			for {
@@ -190,7 +184,6 @@ func (httpTransport *HTTPTransport) StartWithListener(ln net.Listener, ctx conte
 	mux.HandleFunc("GET /pop/{id}", httpTransport.PopMessageHandler().ServeHTTP)
 	mux.HandleFunc("POST /push/{id}", httpTransport.PushMessageHandler().ServeHTTP)
 	mux.HandleFunc("DELETE /del/{id}/{mid}", httpTransport.DeleteMessageHandler().ServeHTTP)
-	mux.HandleFunc("GET /get/{id}/{mid}", httpTransport.GetMessageHandler().ServeHTTP)
 
 	server := &http.Server{
 		Handler: mux,
@@ -201,16 +194,13 @@ func (httpTransport *HTTPTransport) StartWithListener(ln net.Listener, ctx conte
 
 	httpTransport.Server = server
 
-	err := server.Serve(ln)
-	if err != nil {
-		ctx.Done()
-	}
+	server.Serve(ln)
+	cancel()
 }
 
 func (httpTransport *HTTPTransport) Start(ctx context.Context) {
 	listener, err := net.Listen("tcp", httpTransport.Listen)
 	if err != nil {
-		ctx.Done()
 		panic(err)
 	}
 
