@@ -18,7 +18,7 @@ type QueueConfig struct {
 
 func (cfg *QueueConfig) ToQueue(transport *HTTPTransport) *QueueCore {
 	var redriveFunc ReDriveFunc = transport.GetRedrive()
-	if cfg.UseDLQ {
+	if !cfg.UseDLQ {
 		redriveFunc = func(targetQueueId int, msg Message) error { return nil }
 	}
 	return &QueueCore{

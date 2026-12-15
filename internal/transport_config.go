@@ -62,6 +62,7 @@ func FromConfig(cfg TransportConfig) *HTTPTransport {
 			DLQRetries:        cfg.Queues[q].DLQRetries,
 			PollTime:          cfg.Queues[q].PollTime,
 			DLQConfig:         dlqid,
+			UseDLQ:            cfg.Queues[q].UseDLQ,
 		}
 		queues[cfg.Queues[q].Id] = qcfg.ToQueue(&transport)
 	}

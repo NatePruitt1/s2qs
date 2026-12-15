@@ -1,18 +1,15 @@
 # S²QS: Super Simple Queue Service
 
-<!--
-DRAFT. Lines marked TODO need your input or a decision. Delete these comments
-before publishing. The original README.md has not been changed.
--->
-
 A single-node, in-memory message queue written in Go and modelled on Amazon SQS.
 It supports visibility timeouts, delayed delivery, message retention, dead-letter
 queues and long polling, all over a small HTTP API.
 
-**20,000 messages/s end to end (60,000 HTTP requests/s) with push p99 of 6.4 ms**
+**25,000 messages/s end to end (75,000 HTTP requests/s) with an e2e p99 under 40 ms**
 on a single queue, with every message delivered and deleted. See [Benchmarks](#benchmarks).
 
-<!-- TODO: replace with your final numbers once you have repeat runs and the saturation point. -->
+**Status:** core queue semantics, long polling, and the benchmarks are complete. In progress:
+Moving the public API out of internal/, a write-ahead log for durability, and multi-lock
+implementations to decouple latency from single core performance.
 
 ## Features
 
@@ -221,16 +218,48 @@ on the aforementioned setup. Ranges show the lowest and highest value across the
 Every message pushed was delivered and deleted, with no failed requests and no
 redeliveries. "Dropped" counts pushes k6 couldn't start on schedule.
 
-### Where it saturates
+### Saturation
 
-<!-- TODO: fill in after the RATES=25000,30000,35000,40000 run. -->
+Three runs on the rates of 25,000, 30,000, 35,000 and 40,000 msgs/s on the same setup.
+Latencies are in milliseconds. Ranges show the lowest and highest value across the three runs.
 
-At 50,000 msgs/s the push rate levels off at about 46,000/s and consumers fall behind,
-with messages waiting about 42 s in the queue. Two things limit it:
+**Throughput**
+
+| Target rate (msgs/s) | Actual rate (msgs/s) | Dropped |
+|---|---|---|
+| 25,000 | 24,867–24,907 | 5,565–7,991 |
+| 30,000 | 29,637–29,717 | 17,029–21,772 |
+| 35,000 | 34,284–34,370 | 37,836–43,038 |
+| 40,000 | 38,695–38,776 | 73,528–78,496 |
+
+**Request latency (ms)**
+
+| Rate (msgs/s) | Push p50 | Push p95 | Push p99 | Delete p95 | Delete p99 |
+|---|---|---|---|---|---|
+| 25,000 | 1.51–1.77 | 11–12 | 18–19 | 6.18–6.25 | 11 |
+| 30,000 | 4.35–4.43 | 13 | 20–21 | 7.39–7.58 | 13 |
+| 35,000 | 4.75–4.85 | 18–20 | 34–39 | 7.64–7.72 | 15–16 |
+| 40,000 | 5.36–5.42 | 32–34 | 57–62 | 8.19–8.22 | 19–20 |
+
+**End-to-end time in the queue (ms)**
+
+| Rate (msgs/s) | p50 | p95 | p99 |
+|---|---|---|---|
+| 25,000 | 2 | 27–28 | 37–39 |
+| 30,000 | 470–1,359 | 1,510–3,463 | 1,585–3,675 |
+| 35,000 | 9,409–10,819 | 15,233–16,889 | 15,580–17,274 |
+| 40,000 | 21,159–23,095 | 26,793–27,736 | 26,964–27,871 |
+
+At 40,000 msgs/s, 163,443–212,560 messages were still queued when each run ended.
+
+Push latency stays reasonable even at 40,000 msgs/s, but from 30,000 msgs/s the
+consumers can't keep up and messages wait seconds in the queue. Two things limit it:
 
 - **One mutex per queue.** Every push, pop and delete is serialised, so a single queue
   can only use about one core.
 - **The load generator shares the CPU.** k6 and the server compete for the same 12 threads.
+
+No logging, multiple locks, and partitioning can bring these numbers down. 
 
 ### Reproduce
 
@@ -242,16 +271,15 @@ k6 run -e RATES=20000,25000,30000 -e STAGE_DURATION=60s fixed-rate-load-test.js
 
 ## Debugging story: a deadlock under load
 
-<!-- TODO: write this in your own words. The facts below come from the logs. -->
-
 **Symptom.** In the first k6 load test, about 18 s into the run, the server stopped
-completely for exactly 60 s, then handled about 20 requests and stopped again. The 60 s
-matched k6's default HTTP timeout.
+completely for exactly 60 s, then handled about 20 requests and stopped again. That 60 s
+time was suspiciously close to a timeout, like the k6 http timeout. 
 
 **Evidence.** Counting push, pop and delete lines per second in the server log showed
 producers pushing about 28,600 messages/s while consumers popped about 14,100/s. When it
-stalled, the queue held 518,303 − 256,138 = 262,165 messages, which matched the capacity
-of the channel used to count ready messages (262,144) plus the requests in flight.
+stalled, the queue held 518,303 − 256,138 = 262,165 messages, which was close to the size
+of the ready queue (which at the time did not grow or shrink) and the ReadyMessages channel
+which was supposed to be acting like a counted semaphore. 
 
 **Root cause.** Ready messages were counted with a buffered channel holding one token per
 message. Pushing a message sent a token while holding the queue's mutex. When the channel
@@ -275,7 +303,9 @@ messages are ready. Nothing blocks while holding the mutex.
 - The expiry heap was sorted by the wrong time field.
 - The ready queue was a fixed-size ring buffer whose "full" error was ignored, so
   messages were silently lost once it filled. It is now a slice that grows as needed.
-- Deleted messages were never removed from the message map.
+- Deleted messages were never removed from the message map. Additionally, deleted messages
+  at the head of any of the heaps cause the reaper thread to stop performing state transitions
+  (instead of the proper behaviour, which is discarding the message.)
 
 **Result.** The same load that stalled the server after 18 s now runs to completion.
 A 4.2-million-message run completed with no stall.
@@ -294,16 +324,25 @@ the same message twice.
 
 ## Limitations and roadmap
 
+- **Missing feature flags.** There are no logging feature flags. Adding them will boost performance for load testing.
 - **No durability.** Messages live only in memory. A write-ahead log with recovery on
   startup is the next major step.
 - **One mutex per queue** limits a single queue to roughly one core's throughput.
   Sharding a queue across several locks would remove that limit.
 - **No authentication.** The delete-handle salt is a placeholder (`"not implemented"`).
-- **Single node.** There is no replication or failover.
-- **DLQ configuration.** `use_dlq` is currently applied the wrong way round in
-  `internal/config.go`.
+- **Single node.** There is no replication or failover. DLQs must be on the same node as their source queue.
+- **Idiomatic naming.** The queues are identified by IDs, which is not developer friendly.
 
-<!-- TODO: fix the use_dlq bug and remove that bullet, or keep it here until you do. -->
+### Future Features And Extensions
+
+- **Durable Append-Only WAL** Allow the recovery of queues with a WAL. These should have checkpoints so they do not explode 
+  in size.
+- **Mutex Sharding** Moving to a multi-lock design so that multiple operations that do not effect each other may run at once.
+  Will be more complex but should un-bound use from single-core performance.
+- **Partitioning** Moving queue data to multiple QueueCores, possibly on multiple machines, would raise the low-end latency but 
+  boost the saturation limit greatly, allowing us to perform horizontal scaling.
+- **Showcase Cloud Site** A simple website that allows users to log in and make queues to test them. Will require a rework of
+  the HTTPTransport, but hotloading new configurations is already a feature the project could use. 
 
 ## Project layout
 

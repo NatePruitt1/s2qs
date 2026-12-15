@@ -1,0 +1,28 @@
+SimpleSQS fixed-rate benchmark, runs (2026-12-14)
+
+Script:   fixed-rate-load-test.js, modified settings (RATES=25000,30000,35000,40000, 60s per rate, 20s gap, 200 consumer VUs)
+Machine:  AMD Ryzen 5 7600X (6 cores / 12 threads), Go 1.27.4, k6 v2.3.0
+Setup:    k6 and server on the same machine over loopback, one queue
+Notes:    server request logging was ON for this run
+Units:    latencies in milliseconds; e2e has 1 ms resolution; rate/s and achieved/s in messages per second
+
+rate/s  achieved/s  push p50  push p95  push p99  del p95  del p99  e2e p50  e2e p95  e2e p99     sent  deleted  push fail  del fail  redeliv  dropped
+------  ----------  --------  --------  --------  -------  -------  -------  -------  -------  -------  -------  ---------  --------  -------  -------
+ 25000       24907      1.51        11        18     6.21       11     2.00       27       37  1494439  1494439          0         0        0     5565
+ 30000       29717      4.36        13        20     7.42       13      470     1510     1585  1782992  1782992          0         0        0    17029
+ 35000       34317      4.83        19        37     7.70       16     9409    15233    15580  2059010  2059010          0         0        0    41069
+ 40000       38776      5.42        34        57     8.20       20    22550    27049    27266  2326552  2163109          0         0        0    73528
+
+rate/s  achieved/s  push p50  push p95  push p99  del p95  del p99  e2e p50  e2e p95  e2e p99     sent  deleted  push fail  del fail  redeliv  dropped
+------  ----------  --------  --------  --------  -------  -------  -------  -------  -------  -------  -------  ---------  --------  -------  -------
+ 25000       24885      1.72        11        19     6.25       11     2.00       28       39  1493100  1493100          0         0        0     6907
+ 30000       29684      4.43        13        20     7.58       13     1182     3463     3675  1781058  1781058          0         0        0    18924
+ 35000       34370      4.75        18        34     7.64       15     9681    15257    15639  2062190  2062190          0         0        0    37836
+ 40000       38695      5.36        32        61     8.22       19    21159    26793    26964  2321706  2154598          0         0        0    78496
+
+rate/s  achieved/s  push p50  push p95  push p99  del p95  del p99  e2e p50  e2e p95  e2e p99     sent  deleted  push fail  del fail  redeliv  dropped
+------  ----------  --------  --------  --------  -------  -------  -------  -------  -------  -------  -------  ---------  --------  -------  -------
+ 25000       24867      1.77        12        19     6.18       11     2.00       28       38  1492009  1492009          0         0        0     7991
+ 30000       29637      4.35        13        21     7.39       13     1359     2973     3124  1778247  1778247          0         0        0    21772
+ 35000       34284      4.85        20        39     7.72       16    10819    16889    17274  2057028  2057028          0         0        0    43038
+ 40000       38731      5.40        33        62     8.19       19    23095    27736    27871  2323837  2111277          0         0        0    76164

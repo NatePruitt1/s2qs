@@ -1,7 +1,7 @@
 listen: "localhost:8080"
 queues:
   - queue_id: 0
-    in_flight_time: "3s"
+    in_flight_time: "30s"
     delay_time: "0s"
     retention_time: "360h"
     poll_time: "30s"

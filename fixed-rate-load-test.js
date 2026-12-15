@@ -40,7 +40,7 @@ import { Counter, Trend } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const QUEUE = parseInt(__ENV.QUEUE || '0', 10);
-const RATES = (__ENV.RATES || '25000,30000,35000,40000')
+const RATES = (__ENV.RATES || '5000,10000,20000')
   .split(',')
   .map((r) => parseInt(r.trim(), 10))
   .filter((r) => r > 0);

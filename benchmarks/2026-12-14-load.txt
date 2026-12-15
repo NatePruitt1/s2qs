@@ -1,0 +1,25 @@
+SimpleSQS fixed-rate benchmark, runs (2026-12-14)
+
+Script:   fixed-rate-load-test.js, default settings (RATES=5000,10000,20000, 60s per rate, 20s gap, 200 consumer VUs)
+Machine:  AMD Ryzen 5 7600X (6 cores / 12 threads), Go 1.27.4, k6 v2.3.0
+Setup:    k6 and server on the same machine over loopback, one queue
+Notes:    server request logging was ON for this run
+Units:    latencies in milliseconds; e2e has 1 ms resolution; rate/s and achieved/s in messages per second
+
+rate/s  achieved/s  push p50  push p95  push p99  del p95  del p99  e2e p50  e2e p95  e2e p99     sent  deleted  push fail  del fail  redeliv  dropped
+------  ----------  --------  --------  --------  -------  -------  -------  -------  -------  -------  -------  ---------  --------  -------  -------
+  5000        5000      0.06      0.17      0.40     0.12     0.24     0.00     1.00     1.00   299980   299980          0         0        0       21
+ 10000       10000      0.07      0.14      1.36     0.13     0.73     0.00     1.00     1.00   600002   600002          0         0        0        0
+ 20000       19995      0.18      2.16      6.36     1.35     4.09     0.00     2.00     7.00  1199688  1199688          0         0        0      312
+
+rate/s  achieved/s  push p50  push p95  push p99  del p95  del p99  e2e p50  e2e p95  e2e p99     sent  deleted  push fail  del fail  redeliv  dropped
+------  ----------  --------  --------  --------  -------  -------  -------  -------  -------  -------  -------  ---------  --------  -------  -------
+  5000        5000      0.06      0.17      0.51     0.11     0.27     0.00     1.00     1.00   299975   299975          0         0        0       26
+ 10000       10000      0.07      0.14      1.64     0.13     0.82     0.00     1.00     2.00   599990   599990          0         0        0       11
+ 20000       19995      0.18      2.13      6.46     1.34     4.10     0.00     2.00     7.00  1199677  1199677          0         0        0      366
+
+rate/s  achieved/s  push p50  push p95  push p99  del p95  del p99  e2e p50  e2e p95  e2e p99     sent  deleted  push fail  del fail  redeliv  dropped
+------  ----------  --------  --------  --------  -------  -------  -------  -------  -------  -------  -------  ---------  --------  -------  -------
+  5000        5000      0.06      0.17      0.45     0.12     0.25     0.00     1.00     1.00   299973   299973          0         0        0       28
+ 10000       10000      0.07      0.14      1.56     0.13     0.83     0.00     1.00     2.00   600001   600001          0         0        0        0
+ 20000       19919      0.19      3.01      8.10     1.77     5.16     0.00     3.00       10  1195117  1195117          0         0        0     4889

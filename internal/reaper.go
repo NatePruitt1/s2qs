@@ -28,7 +28,7 @@ func (qc *QueueCore) Reap() {
 			continue
 		}
 
-		if msg.SendCount >= uint64(qc.Config.DLQRetries) {
+		if qc.Config.UseDLQ && msg.SendCount >= uint64(qc.Config.DLQRetries) {
 			msg.Deleted = true
 			delete(qc.Messages, msg.MessageId)
 			// We need to inject a callback to use to send to DLQ here. This callback should put the
